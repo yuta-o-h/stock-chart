@@ -14,82 +14,135 @@
     padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
   header{display:flex;gap:8px;align-items:center;padding:10px 12px}
   select{flex:1;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:16px}
-  .price{padding:0 12px 8px}
-  .price .name{color:var(--sub);font-size:13px}
-  .price .now{font-size:32px;font-weight:700}
-  .price .chg{font-size:16px;margin-left:8px}
-  .up{color:var(--up)} .down{color:var(--down)}
   .periods{display:flex;gap:6px;padding:0 12px 8px}
   .periods button{flex:1;background:var(--panel);color:var(--sub);border:1px solid var(--line);border-radius:8px;padding:8px 0;font-size:14px}
   .periods button.on{color:var(--text);border-color:var(--sub)}
-  #chart{height:min(60vh,520px);margin:0 4px}
+  .card{padding:6px 12px 14px;border-top:1px solid var(--line)}
+  .card .name{color:var(--sub);font-size:13px}
+  .card .now{font-size:28px;font-weight:700}
+  .card .chg{font-size:15px;margin-left:8px}
+  .card .jpy{color:var(--sub);font-size:13px;margin-top:2px}
+  .up{color:var(--up)} .down{color:var(--down)}
+  .chart{margin:6px -8px 0}
   #msg{padding:16px;color:var(--sub);line-height:1.6}
-  footer{padding:8px 12px;color:var(--sub);font-size:12px}
+  footer{padding:8px 12px;color:var(--sub);font-size:12px;line-height:1.5}
 </style>
 </head>
 <body>
 <header><select id="sel"></select></header>
-<div class="price"><div class="name" id="name"></div>
-  <span class="now" id="now">-</span><span class="chg" id="chg"></span></div>
 <div class="periods" id="periods"></div>
-<div id="chart"></div>
+<div id="panels"></div>
 <div id="msg" hidden></div>
 <footer id="foot"></footer>
 <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const PERIODS = [["1M",31],["3M",92],["6M",183],["1Y",365],["2Y",730]];
-let chart, series, vol, candles = [], days = 92;
+const FX = "USDJPY=X";                 // 為替
+const PAIR = ["SPCX","ANT"];           // 比較表示する2銘柄
+let days = 92, panels = [], fx = null, idx;
+const fmt = (n,d=2) => n.toLocaleString(undefined,{maximumFractionDigits:d,minimumFractionDigits:d});
+const fileOf = sym => idx.tickers.find(t=>t.symbol===sym)?.file;
+const getJSON = async f => (await fetch("data/"+f)).json();
 
-function initChart(){
-  chart = LightweightCharts.createChart($("chart"), {
+// その日(なければ直前の営業日)のドル円
+function fxAt(time){
+  if(!fx) return null;
+  const c = fx.candles; let lo=0, hi=c.length-1, r=null;
+  while(lo<=hi){ const m=(lo+hi)>>1; if(c[m].time<=time){ r=c[m]; lo=m+1; } else hi=m-1; }
+  return r || c[0];
+}
+function baseOpts(h){
+  return {height:h, autoSize:false,
     layout:{background:{color:"#0f1419"},textColor:"#8b949e"},
     grid:{vertLines:{color:"#1c242d"},horzLines:{color:"#1c242d"}},
-    rightPriceScale:{borderColor:"#2a323c"}, timeScale:{borderColor:"#2a323c"},
-    autoSize:true,
-  });
-  // 日本式: 陽線=赤、陰線=緑
-  series = chart.addCandlestickSeries({upColor:"#e5484d",downColor:"#2ea66a",
+    rightPriceScale:{borderColor:"#2a323c"}, timeScale:{borderColor:"#2a323c"}};
+}
+// 銘柄パネル(カード+ローソク足)
+function stockPanel(d, h){
+  const box = document.createElement("div"); box.className="card";
+  box.innerHTML = `<div class="name"></div><span class="now"></span><span class="chg"></span><div class="jpy"></div><div class="chart"></div>`;
+  $("panels").appendChild(box);
+  const el = box.querySelector(".chart");
+  const chart = LightweightCharts.createChart(el, {...baseOpts(h), width:el.clientWidth});
+  const s = chart.addCandlestickSeries({upColor:"#e5484d",downColor:"#2ea66a",   // 日本式: 陽線=赤
     borderUpColor:"#e5484d",borderDownColor:"#2ea66a",wickUpColor:"#e5484d",wickDownColor:"#2ea66a"});
-  vol = chart.addHistogramSeries({priceFormat:{type:"volume"},priceScaleId:"v",color:"#3b4654"});
+  const v = chart.addHistogramSeries({priceFormat:{type:"volume"},priceScaleId:"v",color:"#3b4654"});
   chart.priceScale("v").applyOptions({scaleMargins:{top:0.8,bottom:0}});
+  s.setData(d.candles);
+  v.setData(d.candles.map(c=>({time:c.time,value:c.volume,color:c.close>=c.open?"#5a2a2d":"#1f4a37"})));
+  const p = {d, box, chart, el, candles:d.candles};
+  p.show = time => {
+    const i = time ? d.candles.findIndex(c=>c.time===time) : d.candles.length-1;
+    if(i<0) return;
+    const c = d.candles[i], prev = d.candles[i-1] || c, diff=c.close-prev.close, cls = diff>=0?"up":"down";
+    box.querySelector(".name").textContent = `${d.name} (${d.symbol}) ・ ${c.time} 終値`;
+    box.querySelector(".now").textContent = (d.currency==="USD"?"$":"")+fmt(c.close)+(d.currency==="USD"?"":" "+d.currency);
+    const ch = box.querySelector(".chg"); ch.className = "chg "+cls;
+    ch.textContent = `${diff>=0?"+":""}${fmt(diff)} (${diff>=0?"+":""}${(diff/prev.close*100).toFixed(2)}%)`;
+    const r = d.currency==="USD" ? fxAt(c.time) : null;
+    box.querySelector(".jpy").textContent = r ? `≈ ¥${fmt(c.close*r.close,0)}  (その日の為替 $1 = ¥${fmt(r.close)})` : "";
+  };
+  p.show();
+  return p;
+}
+// 為替パネル
+function fxPanel(d){
+  const box = document.createElement("div"); box.className="card";
+  box.innerHTML = `<div class="name"></div><span class="now"></span><span class="chg"></span><div class="chart"></div>`;
+  $("panels").appendChild(box);
+  const el = box.querySelector(".chart");
+  const chart = LightweightCharts.createChart(el, {...baseOpts(160), width:el.clientWidth});
+  chart.addLineSeries({color:"#58a6ff",lineWidth:2}).setData(d.candles.map(c=>({time:c.time,value:c.close})));
+  const p = {d, box, chart, el, candles:d.candles};
+  p.show = time => {
+    const c = (time && d.candles.find(x=>x.time===time)) || d.candles[d.candles.length-1];
+    box.querySelector(".name").textContent = `ドル円 (USD/JPY) ・ ${c.time}`;
+    box.querySelector(".now").textContent = "¥"+fmt(c.close);
+  };
+  p.show();
+  return p;
 }
 function applyPeriod(){
-  if(!candles.length) return;
-  const last = new Date(candles[candles.length-1].time);
-  const from = new Date(last - days*86400000).toISOString().slice(0,10);
-  chart.timeScale().setVisibleRange({from, to:candles[candles.length-1].time});
   document.querySelectorAll(".periods button").forEach(b=>b.classList.toggle("on",+b.dataset.d===days));
+  panels.forEach(p=>{
+    const cs = p.candles, to = cs[cs.length-1].time;
+    const from = new Date(new Date(to)-days*86400000).toISOString().slice(0,10);
+    p.chart.timeScale().setVisibleRange({from: from<cs[0].time?cs[0].time:from, to});
+  });
 }
-const fmt = n => n.toLocaleString(undefined,{maximumFractionDigits:2});
-async function load(file){
-  const d = await (await fetch("data/"+file)).json();
-  candles = d.candles;
-  series.setData(candles);
-  vol.setData(candles.map(c=>({time:c.time,value:c.volume,color:c.close>=c.open?"#5a2a2d":"#1f4a37"})));
-  const l = candles[candles.length-1], p = candles[candles.length-2] || l;
-  const diff = l.close-p.close, pct = diff/p.close*100, cls = diff>=0?"up":"down";
-  $("name").textContent = d.name+" ("+d.symbol+") ・ "+l.time+" 終値";
-  $("now").textContent = fmt(l.close)+(d.currency?" "+d.currency:"");
-  $("chg").className = "chg "+cls;
-  $("chg").textContent = (diff>=0?"+":"")+fmt(diff)+" ("+(diff>=0?"+":"")+pct.toFixed(2)+"%)";
+async function render(key){
+  panels.forEach(p=>p.chart.remove()); panels=[]; $("panels").innerHTML="";
+  if(key==="PAIR"){
+    for(const s of PAIR){ const f=fileOf(s); if(f) panels.push(stockPanel(await getJSON(f), 230)); }
+    panels.push(fxPanel(fx));
+  } else {
+    const d = await getJSON(key);
+    panels.push(stockPanel(d, 380));
+    if(d.currency==="USD") panels.push(fxPanel(fx));
+  }
+  // どれか1つのチャートにカーソルを合わせると、全パネルが同じ日付の値を表示
+  panels.forEach(p=>p.chart.subscribeCrosshairMove(param=>{
+    const t = param.time; panels.forEach(q=>q.show(t));
+  }));
   applyPeriod();
 }
 async function main(){
   $("periods").innerHTML = PERIODS.map(([t,d])=>`<button data-d="${d}">${t}</button>`).join("");
   $("periods").onclick = e => { if(e.target.dataset.d){ days=+e.target.dataset.d; applyPeriod(); } };
-  initChart();
-  let idx;
   try { idx = await (await fetch("data/index.json")).json(); } catch(e){}
   if(!idx || !idx.tickers.length){
-    $("msg").hidden = false;
-    $("msg").textContent = "データがまだありません。fetch_data.py を実行する(GitHub Actionsの update-data を実行する)と表示されます。";
-    return;
+    $("msg").hidden=false; $("msg").textContent="データがまだありません。GitHub Actions の update-data を実行してください。"; return;
   }
-  $("sel").innerHTML = idx.tickers.map(t=>`<option value="${t.file}">${t.name} (${t.symbol})</option>`).join("");
-  $("sel").onchange = e => load(e.target.value);
-  $("foot").textContent = "データ更新: "+new Date(idx.updated).toLocaleString("ja-JP")+" / 終値ベース・投資判断は自己責任で";
-  load(idx.tickers[0].file);
+  const fxFile = fileOf(FX); if(fxFile) fx = await getJSON(fxFile);
+  const hasPair = PAIR.every(fileOf);
+  $("sel").innerHTML = (hasPair?`<option value="PAIR">SpaceX × Anthropic 比較</option>`:"") +
+    idx.tickers.map(t=>`<option value="${t.file}">${t.name} (${t.symbol})</option>`).join("");
+  $("sel").onchange = e => render(e.target.value);
+  $("foot").innerHTML = "データ更新: "+new Date(idx.updated).toLocaleString("ja-JP")+
+    "<br>終値ベース(1日1回更新)。円換算は各日のドル円終値で計算。投資判断は自己責任で。";
+  window.addEventListener("resize",()=>panels.forEach(p=>p.chart.applyOptions({width:p.el.clientWidth})));
+  render($("sel").value);
 }
 main();
 if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");

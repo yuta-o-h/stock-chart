@@ -7,6 +7,10 @@ ROOT = Path(__file__).parent
 DATA = ROOT / "data"
 DATA.mkdir(exist_ok=True)
 
+def fname(s):
+    return s.replace("^", "_").replace("=", "_")
+
+
 def fetch(symbol):
     url = ("https://query1.finance.yahoo.com/v8/finance/chart/"
            + urllib.parse.quote(symbol) + "?range=2y&interval=1d")
@@ -33,10 +37,10 @@ for t in tickers:
     try:
         d = fetch(t["symbol"])
         d.update(symbol=t["symbol"], name=t["name"])
-        (DATA / (t["symbol"].replace("^", "_") + ".json")).write_text(
+        (DATA / (fname(t["symbol"]) + ".json")).write_text(
             json.dumps(d, ensure_ascii=False), encoding="utf-8")
         ok.append({"symbol": t["symbol"], "name": t["name"],
-                   "file": t["symbol"].replace("^", "_") + ".json"})
+                   "file": fname(t["symbol"]) + ".json"})
         print("OK  ", t["symbol"], len(d["candles"]))
     except Exception as e:
         print("FAIL", t["symbol"], e)
