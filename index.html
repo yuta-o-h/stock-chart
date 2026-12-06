@@ -18,10 +18,13 @@
   .periods button{flex:1;background:var(--panel);color:var(--sub);border:1px solid var(--line);border-radius:8px;padding:8px 0;font-size:14px}
   .periods button.on{color:var(--text);border-color:var(--sub)}
   .card{padding:6px 12px 14px;border-top:1px solid var(--line)}
-  .card .name{color:var(--sub);font-size:13px}
-  .card .now{font-size:28px;font-weight:700}
-  .card .chg{font-size:15px;margin-left:8px}
-  .card .jpy{color:var(--sub);font-size:13px;margin-top:2px}
+  .date{color:var(--sub);font-size:13px;margin-bottom:6px}
+  .row{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;margin-bottom:6px}
+  .row .dot{width:10px;height:10px;border-radius:50%;align-self:center}
+  .row .nm{font-size:14px;min-width:84px}
+  .row .now{font-size:22px;font-weight:700}
+  .row .chg{font-size:14px}
+  .row .jpy{color:var(--sub);font-size:13px;width:100%;padding-left:20px}
   .up{color:var(--up)} .down{color:var(--down)}
   .chart{margin:6px -8px 0}
   #msg{padding:16px;color:var(--sub);line-height:1.6}
@@ -39,49 +42,54 @@
 const $ = id => document.getElementById(id);
 const PERIODS = [["1M",31],["3M",92],["6M",183],["1Y",365],["2Y",730]];
 const FX = "USDJPY=X";                 // 為替
-const PAIR = ["SPCX","ANT"];           // 比較表示する2銘柄
+const PAIR = ["SPCX","ANT"];           // 1つのチャートにまとめる銘柄
+const COLORS = ["#f0883e","#bc8cff"];  // 銘柄ごとの線の色
 let days = 92, panels = [], fx = null, idx;
 const fmt = (n,d=2) => n.toLocaleString(undefined,{maximumFractionDigits:d,minimumFractionDigits:d});
 const fileOf = sym => idx.tickers.find(t=>t.symbol===sym)?.file;
 const getJSON = async f => (await fetch("data/"+f)).json();
 
-// その日(なければ直前の営業日)のドル円
-function fxAt(time){
-  if(!fx) return null;
-  const c = fx.candles; let lo=0, hi=c.length-1, r=null;
-  while(lo<=hi){ const m=(lo+hi)>>1; if(c[m].time<=time){ r=c[m]; lo=m+1; } else hi=m-1; }
-  return r || c[0];
+// 指定日(なければ直前の営業日)のデータ位置。なければ -1
+function posAt(cs, time){
+  let lo=0, hi=cs.length-1, r=-1;
+  while(lo<=hi){ const m=(lo+hi)>>1; if(cs[m].time<=time){ r=m; lo=m+1; } else hi=m-1; }
+  return r;
 }
-function baseOpts(h){
-  return {height:h, autoSize:false,
+function mkChart(el, h){
+  return LightweightCharts.createChart(el, {height:h, width:el.clientWidth,
     layout:{background:{color:"#0f1419"},textColor:"#8b949e"},
     grid:{vertLines:{color:"#1c242d"},horzLines:{color:"#1c242d"}},
-    rightPriceScale:{borderColor:"#2a323c"}, timeScale:{borderColor:"#2a323c"}};
+    rightPriceScale:{borderColor:"#2a323c"}, timeScale:{borderColor:"#2a323c"}});
 }
-// 銘柄パネル(カード+ローソク足)
-function stockPanel(d, h){
+const lineData = d => d.candles.map(c=>({time:c.time,value:c.close}));
+
+// 株価パネル: 複数銘柄を1つのチャートに終値の折れ線で表示
+function stockPanel(list, h){
   const box = document.createElement("div"); box.className="card";
-  box.innerHTML = `<div class="name"></div><span class="now"></span><span class="chg"></span><div class="jpy"></div><div class="chart"></div>`;
+  box.innerHTML = `<div class="date"></div>` + list.map((d,i)=>
+    `<div class="row"><span class="dot" style="background:${COLORS[i]}"></span><span class="nm">${d.name}</span>
+     <span class="now"></span><span class="chg"></span><span class="jpy"></span></div>`).join("") + `<div class="chart"></div>`;
   $("panels").appendChild(box);
-  const el = box.querySelector(".chart");
-  const chart = LightweightCharts.createChart(el, {...baseOpts(h), width:el.clientWidth});
-  const s = chart.addCandlestickSeries({upColor:"#e5484d",downColor:"#2ea66a",   // 日本式: 陽線=赤
-    borderUpColor:"#e5484d",borderDownColor:"#2ea66a",wickUpColor:"#e5484d",wickDownColor:"#2ea66a"});
-  const v = chart.addHistogramSeries({priceFormat:{type:"volume"},priceScaleId:"v",color:"#3b4654"});
-  chart.priceScale("v").applyOptions({scaleMargins:{top:0.8,bottom:0}});
-  s.setData(d.candles);
-  v.setData(d.candles.map(c=>({time:c.time,value:c.volume,color:c.close>=c.open?"#5a2a2d":"#1f4a37"})));
-  const p = {d, box, chart, el, candles:d.candles};
+  const el = box.querySelector(".chart"), chart = mkChart(el, h);
+  list.forEach((d,i)=>chart.addLineSeries({color:COLORS[i],lineWidth:2}).setData(lineData(d)));
+  const rows = [...box.querySelectorAll(".row")];
+  const p = {box, chart, el, candles:[].concat(...list.map(d=>d.candles)).sort((a,b)=>a.time<b.time?-1:1)};
   p.show = time => {
-    const i = time ? d.candles.findIndex(c=>c.time===time) : d.candles.length-1;
-    if(i<0) return;
-    const c = d.candles[i], prev = d.candles[i-1] || c, diff=c.close-prev.close, cls = diff>=0?"up":"down";
-    box.querySelector(".name").textContent = `${d.name} (${d.symbol}) ・ ${c.time} 終値`;
-    box.querySelector(".now").textContent = (d.currency==="USD"?"$":"")+fmt(c.close)+(d.currency==="USD"?"":" "+d.currency);
-    const ch = box.querySelector(".chg"); ch.className = "chg "+cls;
-    ch.textContent = `${diff>=0?"+":""}${fmt(diff)} (${diff>=0?"+":""}${(diff/prev.close*100).toFixed(2)}%)`;
-    const r = d.currency==="USD" ? fxAt(c.time) : null;
-    box.querySelector(".jpy").textContent = r ? `≈ ¥${fmt(c.close*r.close,0)}  (その日の為替 $1 = ¥${fmt(r.close)})` : "";
+    let shown = "";
+    list.forEach((d,i)=>{
+      const cs = d.candles, k = time ? posAt(cs,time) : cs.length-1, r = rows[i];
+      if(k<0){ r.querySelector(".now").textContent="-"; r.querySelector(".chg").textContent="";
+               r.querySelector(".jpy").textContent="(この日はまだ上場前)"; return; }
+      const c = cs[k], prev = cs[k-1], diff = prev ? c.close-prev.close : 0, cls = diff>=0?"up":"down";
+      shown = c.time > shown ? c.time : shown;
+      r.querySelector(".now").textContent = (d.currency==="USD"?"$":"")+fmt(c.close);
+      const ch = r.querySelector(".chg"); ch.className = "chg "+cls;
+      ch.textContent = prev ? `${diff>=0?"+":""}${fmt(diff)} (${diff>=0?"+":""}${(diff/prev.close*100).toFixed(2)}%)` : "";
+      const fk = fx && d.currency==="USD" ? posAt(fx.candles, c.time) : -1;
+      r.querySelector(".jpy").textContent = fk>=0 ?
+        `≈ ¥${fmt(c.close*fx.candles[fk].close,0)}  (${c.time} の為替 $1 = ¥${fmt(fx.candles[fk].close)})` : "";
+    });
+    box.querySelector(".date").textContent = (shown||"") + " 終値";
   };
   p.show();
   return p;
@@ -89,16 +97,17 @@ function stockPanel(d, h){
 // 為替パネル
 function fxPanel(d){
   const box = document.createElement("div"); box.className="card";
-  box.innerHTML = `<div class="name"></div><span class="now"></span><span class="chg"></span><div class="chart"></div>`;
+  box.innerHTML = `<div class="date"></div><div class="row"><span class="dot" style="background:#58a6ff"></span>
+    <span class="nm">ドル円</span><span class="now"></span></div><div class="chart"></div>`;
   $("panels").appendChild(box);
-  const el = box.querySelector(".chart");
-  const chart = LightweightCharts.createChart(el, {...baseOpts(160), width:el.clientWidth});
-  chart.addLineSeries({color:"#58a6ff",lineWidth:2}).setData(d.candles.map(c=>({time:c.time,value:c.close})));
-  const p = {d, box, chart, el, candles:d.candles};
+  const el = box.querySelector(".chart"), chart = mkChart(el, 150);
+  chart.addLineSeries({color:"#58a6ff",lineWidth:2}).setData(lineData(d));
+  const p = {box, chart, el, candles:d.candles};
   p.show = time => {
-    const c = (time && d.candles.find(x=>x.time===time)) || d.candles[d.candles.length-1];
-    box.querySelector(".name").textContent = `ドル円 (USD/JPY) ・ ${c.time}`;
-    box.querySelector(".now").textContent = "¥"+fmt(c.close);
+    const k = time ? posAt(d.candles,time) : d.candles.length-1;
+    if(k<0) return;
+    box.querySelector(".date").textContent = d.candles[k].time+" 終値";
+    box.querySelector(".now").textContent = "¥"+fmt(d.candles[k].close);
   };
   p.show();
   return p;
@@ -113,18 +122,11 @@ function applyPeriod(){
 }
 async function render(key){
   panels.forEach(p=>p.chart.remove()); panels=[]; $("panels").innerHTML="";
-  if(key==="PAIR"){
-    for(const s of PAIR){ const f=fileOf(s); if(f) panels.push(stockPanel(await getJSON(f), 230)); }
-    panels.push(fxPanel(fx));
-  } else {
-    const d = await getJSON(key);
-    panels.push(stockPanel(d, 380));
-    if(d.currency==="USD") panels.push(fxPanel(fx));
-  }
+  const list = key==="PAIR" ? await Promise.all(PAIR.map(s=>getJSON(fileOf(s)))) : [await getJSON(key)];
+  panels.push(stockPanel(list, 300));
+  if(fx && list.some(d=>d.currency==="USD")) panels.push(fxPanel(fx));
   // どれか1つのチャートにカーソルを合わせると、全パネルが同じ日付の値を表示
-  panels.forEach(p=>p.chart.subscribeCrosshairMove(param=>{
-    const t = param.time; panels.forEach(q=>q.show(t));
-  }));
+  panels.forEach(p=>p.chart.subscribeCrosshairMove(param=>panels.forEach(q=>q.show(param.time))));
   applyPeriod();
 }
 async function main(){
@@ -137,7 +139,7 @@ async function main(){
   const fxFile = fileOf(FX); if(fxFile) fx = await getJSON(fxFile);
   const hasPair = PAIR.every(fileOf);
   $("sel").innerHTML = (hasPair?`<option value="PAIR">SpaceX × Anthropic 比較</option>`:"") +
-    idx.tickers.map(t=>`<option value="${t.file}">${t.name} (${t.symbol})</option>`).join("");
+    idx.tickers.filter(t=>t.symbol!==FX).map(t=>`<option value="${t.file}">${t.name} (${t.symbol})</option>`).join("");
   $("sel").onchange = e => render(e.target.value);
   $("foot").innerHTML = "データ更新: "+new Date(idx.updated).toLocaleString("ja-JP")+
     "<br>終値ベース(1日1回更新)。円換算は各日のドル円終値で計算。投資判断は自己責任で。";
