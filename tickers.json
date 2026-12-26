@@ -1,5 +1,13 @@
 [
   {"symbol": "SPCX", "name": "SpaceX"},
   {"symbol": "ANT", "name": "Anthropic"},
-  {"symbol": "USDJPY=X", "name": "ドル円"}
+  {"symbol": "USDJPY=X", "name": "ドル円"},
+  {"symbol": "^N225", "name": "日経平均"},
+  {"symbol": "6965.T", "name": "浜松ホトニクス"},
+  {"symbol": "7011.T", "name": "三菱重工"},
+  {"symbol": "7012.T", "name": "川崎重工"},
+  {"symbol": "6268.T", "name": "ナブテスコ"},
+  {"symbol": "6324.T", "name": "ハーモニック・ドライブ"},
+  {"symbol": "6758.T", "name": "ソニーG"},
+  {"symbol": "9432.T", "name": "NTT"}
 ]
