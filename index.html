@@ -50,11 +50,8 @@
 const $ = id => document.getElementById(id);
 const PERIODS = [["1M",31],["3M",92],["6M",183],["1Y",365],["2Y",730]];
 const FX = "USDJPY=X", NK = "^N225";
-const US = ["SPCX","ANT"];
-const JP = ["6965.T","7011.T","7012.T","6268.T","6324.T","6758.T","9432.T"];
 const JP_AXIS_MIN = 2000;   // 日本株チャートの縦軸の下限(円)。これ未満の部分は線を描かない
-const US_COLORS = ["#f0883e","#bc8cff"];
-const JP_COLORS = ["#58a6ff","#3fb950","#e3b341","#f778ba","#39c5cf","#ff7b72","#c9d1d9"];
+const PALETTE = ["#f0883e","#58a6ff","#bc8cff","#3fb950","#e3b341","#f778ba","#39c5cf","#ff7b72","#c9d1d9","#a5d6ff","#7ee787","#d2a8ff"];
 let days = 92, panels = [], fx = null, nk = null, idx;
 const fmt = (n,d=2) => n.toLocaleString(undefined,{maximumFractionDigits:d,minimumFractionDigits:d});
 const sign = n => n>=0 ? "+" : "";
@@ -146,11 +143,12 @@ async function main(){
   }
   const load = async s => { try { return fileOf(s) ? await getJSON(fileOf(s)) : null; } catch(e){ console.error(s, e); return null; } };
   fx = await load(FX); nk = await load(NK);
-  const us = (await Promise.all(US.map(load))).filter(Boolean);
-  const jpAll = (await Promise.all(JP.map(load))).filter(Boolean);
+  const inGroup = g => idx.tickers.filter(t=>t.group===g).map(t=>t.symbol);
+  const us = (await Promise.all(inGroup("us").map(load))).filter(Boolean);
+  const jpAll = (await Promise.all(inGroup("jp").map(load))).filter(Boolean);
   const jp = jpAll;
-  if(us.length) panels.push(groupPanel("米国株(終値・ドル)", us, US_COLORS, {h:260, jpy:true}));
-  if(jp.length) panels.push(groupPanel("日本株(終値・円 / 縦軸は"+JP_AXIS_MIN.toLocaleString()+"円から)", jp, JP_COLORS, {h:300, min:JP_AXIS_MIN}));
+  if(us.length) panels.push(groupPanel("米国株(終値・ドル)", us, PALETTE, {h:260, jpy:true}));
+  if(jp.length) panels.push(groupPanel("日本株(終値・円 / 縦軸は"+JP_AXIS_MIN.toLocaleString()+"円から)", jp, PALETTE.slice(1).concat(PALETTE[0]), {h:300, min:JP_AXIS_MIN}));
   // どれか1つのチャートにカーソルを合わせると、全表示が同じ日付の値に切り替わる
   const sync = t => { panels.forEach(q=>q.show(t)); showMarket(t); };
   panels.forEach(p=>p.chart.subscribeCrosshairMove(param=>sync(param.time)));
