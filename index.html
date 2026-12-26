@@ -52,6 +52,7 @@ const PERIODS = [["1M",31],["3M",92],["6M",183],["1Y",365],["2Y",730]];
 const FX = "USDJPY=X", NK = "^N225";
 const US = ["SPCX","ANT"];
 const JP = ["6965.T","7011.T","7012.T","6268.T","6324.T","6758.T","9432.T"];
+const JP_MIN_PRICE = 2000;   // 日本株: 直近終値がこの価格(円)未満の銘柄はチャートに載せない
 const US_COLORS = ["#f0883e","#bc8cff"];
 const JP_COLORS = ["#58a6ff","#3fb950","#e3b341","#f778ba","#39c5cf","#ff7b72","#c9d1d9"];
 let days = 92, panels = [], fx = null, nk = null, idx;
@@ -144,7 +145,10 @@ async function main(){
   const load = async s => { try { return fileOf(s) ? await getJSON(fileOf(s)) : null; } catch(e){ console.error(s, e); return null; } };
   fx = await load(FX); nk = await load(NK);
   const us = (await Promise.all(US.map(load))).filter(Boolean);
-  const jp = (await Promise.all(JP.map(load))).filter(Boolean);
+  const jpAll = (await Promise.all(JP.map(load))).filter(Boolean);
+  const last = d => d.candles[d.candles.length-1].close;
+  const jp = jpAll.filter(d => last(d) >= JP_MIN_PRICE);
+  const hidden = jpAll.filter(d => last(d) < JP_MIN_PRICE).map(d=>d.name);
   if(us.length) panels.push(groupPanel("米国株(終値・ドル)", us, US_COLORS, {h:260, jpy:true}));
   if(jp.length) panels.push(groupPanel("日本株(期間初日からの騰落率)", jp, JP_COLORS, {h:300, pct:true}));
   // どれか1つのチャートにカーソルを合わせると、全表示が同じ日付の値に切り替わる
@@ -152,7 +156,7 @@ async function main(){
   panels.forEach(p=>p.chart.subscribeCrosshairMove(param=>sync(param.time)));
   showMarket(); applyPeriod();
   $("foot").innerHTML = "データ更新: "+new Date(idx.updated).toLocaleString("ja-JP")+
-    "<br>終値ベース(1日1回更新)。円換算は各日のドル円終値で計算。投資判断は自己責任で。";
+    (hidden.length ? "<br>日本株のチャートは終値"+JP_MIN_PRICE.toLocaleString()+"円未満の銘柄を非表示: "+hidden.join("、") : "")+"<br>終値ベース(1日1回更新)。円換算は各日のドル円終値で計算。投資判断は自己責任で。";
   window.addEventListener("resize",()=>panels.forEach(p=>p.chart.applyOptions({width:p.el.clientWidth})));
 }
 main();
