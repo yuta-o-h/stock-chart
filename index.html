@@ -52,7 +52,7 @@ const PERIODS = [["1M",31],["3M",92],["6M",183],["1Y",365],["2Y",730]];
 const FX = "USDJPY=X", NK = "^N225";
 const US = ["SPCX","ANT"];
 const JP = ["6965.T","7011.T","7012.T","6268.T","6324.T","6758.T","9432.T"];
-const JP_MIN_PRICE = 2000;   // 日本株: 直近終値がこの価格(円)未満の銘柄はチャートに載せない
+const JP_AXIS_MIN = 2000;   // 日本株チャートの縦軸の下限(円)。これ未満の部分は線を描かない
 const US_COLORS = ["#f0883e","#bc8cff"];
 const JP_COLORS = ["#58a6ff","#3fb950","#e3b341","#f778ba","#39c5cf","#ff7b72","#c9d1d9"];
 let days = 92, panels = [], fx = null, nk = null, idx;
@@ -97,6 +97,7 @@ function groupPanel(title, list, colors, opt){
   $("panels").appendChild(box);
   const el = box.querySelector(".chart"), chart = mkChart(el, opt.h);
   const series = list.map((d,i)=>chart.addLineSeries({color:colors[i],lineWidth:2,
+    ...(opt.min ? {autoscaleInfoProvider: orig => { const r = orig(); if(r) r.priceRange.minValue = opt.min; return r; }} : {}),
     ...(opt.pct ? {priceFormat:{type:"custom",formatter:v=>sign(v)+v.toFixed(1)+"%",minMove:0.01}} : {})}));
   const rows = [...box.querySelectorAll(".row")];
   const all = [].concat(...list.map(d=>d.candles)).sort((a,b)=>a.time<b.time?-1:1);
@@ -109,7 +110,7 @@ function groupPanel(title, list, colors, opt){
         const cs = d.candles.filter(c=>c.time>=from);
         const b = cs.length ? cs[0].close : 1;
         series[i].setData(cs.map(c=>({time:c.time,value:(c.close/b-1)*100})));
-      } else series[i].setData(d.candles.map(c=>({time:c.time,value:c.close})));
+      } else series[i].setData(d.candles.map(c=>(opt.min && c.close<opt.min) ? {time:c.time} : {time:c.time,value:c.close}));
     });
     if(opt.pct) chart.timeScale().fitContent();
     else chart.timeScale().setVisibleRange({from: from<all[0].time?all[0].time:from, to});
@@ -124,6 +125,7 @@ function groupPanel(title, list, colors, opt){
       const ch = r.querySelector(".chg"); ch.className = "chg "+(diff>=0?"up":"down");
       ch.textContent = prev ? `${sign(diff)}${fmt(diff, d.currency==="USD"?2:0)} (${sign(diff)}${(diff/prev.close*100).toFixed(2)}%)` : "";
       const fk = opt.jpy && fx ? posAt(fx.candles, c.time) : -1;
+      if(opt.min && c.close<opt.min){ r.querySelector(".jpy").textContent = "（"+opt.min.toLocaleString()+"円未満のためグラフには表示しません）"; return; }
       r.querySelector(".jpy").textContent = fk>=0 ?
         `≈ ¥${fmt(c.close*fx.candles[fk].close,0)}  (${c.time} の為替 $1 = ¥${fmt(fx.candles[fk].close)})` : "";
     });
@@ -146,17 +148,15 @@ async function main(){
   fx = await load(FX); nk = await load(NK);
   const us = (await Promise.all(US.map(load))).filter(Boolean);
   const jpAll = (await Promise.all(JP.map(load))).filter(Boolean);
-  const last = d => d.candles[d.candles.length-1].close;
-  const jp = jpAll.filter(d => last(d) >= JP_MIN_PRICE);
-  const hidden = jpAll.filter(d => last(d) < JP_MIN_PRICE).map(d=>d.name);
+  const jp = jpAll;
   if(us.length) panels.push(groupPanel("米国株(終値・ドル)", us, US_COLORS, {h:260, jpy:true}));
-  if(jp.length) panels.push(groupPanel("日本株(期間初日からの騰落率)", jp, JP_COLORS, {h:300, pct:true}));
+  if(jp.length) panels.push(groupPanel("日本株(終値・円 / 縦軸は"+JP_AXIS_MIN.toLocaleString()+"円から)", jp, JP_COLORS, {h:300, min:JP_AXIS_MIN}));
   // どれか1つのチャートにカーソルを合わせると、全表示が同じ日付の値に切り替わる
   const sync = t => { panels.forEach(q=>q.show(t)); showMarket(t); };
   panels.forEach(p=>p.chart.subscribeCrosshairMove(param=>sync(param.time)));
   showMarket(); applyPeriod();
   $("foot").innerHTML = "データ更新: "+new Date(idx.updated).toLocaleString("ja-JP")+
-    (hidden.length ? "<br>日本株のチャートは終値"+JP_MIN_PRICE.toLocaleString()+"円未満の銘柄を非表示: "+hidden.join("、") : "")+"<br>終値ベース(1日1回更新)。円換算は各日のドル円終値で計算。投資判断は自己責任で。";
+    "<br>終値ベース(1日1回更新)。円換算は各日のドル円終値で計算。投資判断は自己責任で。";
   window.addEventListener("resize",()=>panels.forEach(p=>p.chart.applyOptions({width:p.el.clientWidth})));
 }
 main();
