@@ -96,7 +96,7 @@ function groupPanel(title, list, colors, opt){
   $("panels").appendChild(box);
   const el = box.querySelector(".chart"), chart = mkChart(el, opt.h);
   const series = list.map((d,i)=>chart.addLineSeries({color:colors[i],lineWidth:2,
-    priceFormat: opt.pct ? {type:"custom",formatter:v=>sign(v)+v.toFixed(1)+"%",minMove:0.01} : undefined}));
+    ...(opt.pct ? {priceFormat:{type:"custom",formatter:v=>sign(v)+v.toFixed(1)+"%",minMove:0.01}} : {})}));
   const rows = [...box.querySelectorAll(".row")];
   const all = [].concat(...list.map(d=>d.candles)).sort((a,b)=>a.time<b.time?-1:1);
   const p = {box, chart, el, candles:all};
@@ -141,7 +141,7 @@ async function main(){
   if(!idx || !idx.tickers.length){
     $("msg").hidden=false; $("msg").textContent="データがまだありません。GitHub Actions の update-data を実行してください。"; return;
   }
-  const load = async s => fileOf(s) ? getJSON(fileOf(s)) : null;
+  const load = async s => { try { return fileOf(s) ? await getJSON(fileOf(s)) : null; } catch(e){ console.error(s, e); return null; } };
   fx = await load(FX); nk = await load(NK);
   const us = (await Promise.all(US.map(load))).filter(Boolean);
   const jp = (await Promise.all(JP.map(load))).filter(Boolean);
