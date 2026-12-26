@@ -39,7 +39,7 @@ for t in tickers:
         d.update(symbol=t["symbol"], name=t["name"])
         (DATA / (fname(t["symbol"]) + ".json")).write_text(
             json.dumps(d, ensure_ascii=False), encoding="utf-8")
-        ok.append({"symbol": t["symbol"], "name": t["name"], "group": t.get("group", ""),
+        ok.append({"symbol": t["symbol"], "name": t["name"],
                    "file": fname(t["symbol"]) + ".json"})
         print("OK  ", t["symbol"], len(d["candles"]))
     except Exception as e:
